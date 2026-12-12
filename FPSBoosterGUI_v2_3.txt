@@ -1,0 +1,1819 @@
+-- Roblox FPS Booster GUI v2.3 (Mobile-First Ultra Concrete & Clamped Safe UI)
+local Lighting = game:GetService("Lighting")
+local Workspace = game:GetService("Workspace")
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local MarketplaceService = game:GetService("MarketplaceService")
+local GuiService = game:GetService("GuiService")
+local RunService = game:GetService("RunService")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+local isProcessing = false
+local isCollapsed = false
+local currentTab = "toggles" -- "toggles" | "protect" | "scanner"
+
+-- Detection Sensitivity & Genres (10+ genres)
+local SENSITIVITY_MODES = { "Tự động cân bằng", "Nhạy cao", "Nghiêm ngặt", "Khóa thủ công" }
+local sensitivityIdx = 1
+
+local GENRES = {
+	"Standard (Tổng hợp)",
+	"FPS / Shooter",
+	"Open World / City",
+	"Simulator / Tycoon",
+	"Obby / Parkour",
+	"RPG / Action",
+	"Survival / Zombie / Defense",
+	"PvP / Arena / Fighting",
+	"Racing / Driving",
+	"Horror / Dark Map",
+	"Anime / Tower Defense"
+}
+local selectedGenreIdx = 1
+local detectedGenre = "Standard (Tổng hợp)"
+local detectedConfidence = 75
+local placeTitle = "Đang tải tên map..."
+
+-- Concrete Tone Palette
+local CONCRETE_GREY = Color3.fromRGB(162, 166, 172)
+local ULTRA_GREY_LIGHT = Color3.fromRGB(174, 178, 184)
+local ULTRA_GREY_DARK = Color3.fromRGB(132, 136, 142)
+
+-- Granular Optimization Toggles
+local OPTIMIZATION_ITEMS = {
+	{ key = "UltraConcrete", label = "⚡ Fix Cực Mạnh (Xi Măng Tối Giản)", default = false },
+	{ key = "ConcreteGround", label = "Mặt đất & sàn thành xi măng", default = true },
+	{ key = "Foliage", label = "Cây cối, cỏ & tán lá", default = true },
+	{ key = "SmoothSurface", label = "Làm mịn bề mặt đồng bộ", default = true },
+	{ key = "OtherSkins", label = "Giảm skin người chơi khác", default = true },
+	{ key = "SelfSkin", label = "Giảm skin bản thân", default = false },
+	{ key = "LightingFX", label = "Tắt bóng đổ & PostFX", default = true },
+	{ key = "Particles", label = "Particles / Trails / Beams", default = true },
+	{ key = "Lights", label = "Tắt Lights (Đèn chiếu sáng)", default = true },
+	{ key = "WorldDecals", label = "Ẩn Decals & Textures vật thể", default = false },
+	{ key = "CompactFog", label = "Rút gọn tầm nhìn & sương mù gọn", default = true },
+	{ key = "DebrisClean", label = "Dọn rác vật lý & mảnh vỡ nhỏ", default = true },
+	{ key = "WaterSimplify", label = "Tối giản sóng & phản xạ nước", default = true }
+}
+
+local optState = {}
+for _, item in ipairs(OPTIMIZATION_ITEMS) do
+	optState[item.key] = item.default
+end
+
+-- Selective Protection / Whitelist (Respected even during Ultra Fix!)
+local PROTECT_ITEMS = {
+	{ key = "KeepTerrainGround", label = "Giữ Mặt Đất Gốc (Terrain)", default = false },
+	{ key = "KeepFoliage", label = "Giữ Cây cối & Cỏ", default = false },
+	{ key = "KeepPartMaterials", label = "Giữ Vật liệu & Bề mặt Part", default = false },
+	{ key = "KeepOtherSkins", label = "Giữ Skin người chơi khác", default = false },
+	{ key = "KeepSelfSkin", label = "Giữ Skin bản thân", default = true },
+	{ key = "KeepWeapons", label = "Giữ Vũ khí / Tool / Gun", default = true },
+	{ key = "KeepVehicles", label = "Giữ Xe cộ / Ghế lái", default = true },
+	{ key = "KeepNPCs", label = "Giữ NPC / Quái", default = false },
+	{ key = "KeepLights", label = "Giữ Đèn / Ánh sáng", default = false },
+	{ key = "KeepDecals", label = "Giữ Decal / Biển báo", default = true },
+	{ key = "KeepWater", label = "Giữ Sóng nước gốc", default = false }
+}
+
+local protectState = {}
+for _, item in ipairs(PROTECT_ITEMS) do
+	protectState[item.key] = item.default
+end
+
+-- Genre Presets
+local GENRE_PRESETS = {
+	["FPS / Shooter"] = {
+		note = "Tối ưu giao tranh: mặt đất xi măng, giảm cỏ/lá, ẩn skin địch; giữ vũ khí, đèn soi và biển chỉ dẫn.",
+		recommendUltra = false,
+		opt = { UltraConcrete = false, ConcreteGround = true, Foliage = true, SmoothSurface = true, OtherSkins = true, SelfSkin = false, LightingFX = true, Particles = true, Lights = false, WorldDecals = false, CompactFog = true, DebrisClean = true, WaterSimplify = true },
+		keep = { KeepTerrainGround = false, KeepFoliage = false, KeepPartMaterials = false, KeepOtherSkins = false, KeepSelfSkin = true, KeepWeapons = true, KeepVehicles = true, KeepNPCs = false, KeepLights = true, KeepDecals = true, KeepWater = false }
+	},
+	["Open World / City"] = {
+		note = "Giảm tải thành phố/rừng rậm: xi măng hóa mặt đất & đường, dọn cây cỏ và tầm nhìn xa; giữ xe cộ.",
+		recommendUltra = true,
+		opt = { UltraConcrete = false, ConcreteGround = true, Foliage = true, SmoothSurface = true, OtherSkins = true, SelfSkin = false, LightingFX = true, Particles = true, Lights = true, WorldDecals = false, CompactFog = true, DebrisClean = true, WaterSimplify = true },
+		keep = { KeepTerrainGround = false, KeepFoliage = false, KeepPartMaterials = false, KeepOtherSkins = false, KeepSelfSkin = true, KeepWeapons = true, KeepVehicles = true, KeepNPCs = false, KeepLights = false, KeepDecals = true, KeepWater = false }
+	},
+	["Simulator / Tycoon"] = {
+		note = "Khuyên bật Fix Cực Mạnh khi farm đông người: cắt toàn bộ hạt, đèn, bề mặt nặng và skin.",
+		recommendUltra = true,
+		opt = { UltraConcrete = true, ConcreteGround = true, Foliage = true, SmoothSurface = true, OtherSkins = true, SelfSkin = true, LightingFX = true, Particles = true, Lights = true, WorldDecals = true, CompactFog = true, DebrisClean = true, WaterSimplify = true },
+		keep = { KeepTerrainGround = false, KeepFoliage = false, KeepPartMaterials = false, KeepOtherSkins = false, KeepSelfSkin = false, KeepWeapons = true, KeepVehicles = true, KeepNPCs = false, KeepLights = false, KeepDecals = false, KeepWater = false }
+	},
+	["Obby / Parkour"] = {
+		note = "Bảo vệ vật liệu/màu nền khối nhảy để không mất dấu; tắt bóng đổ, hạt và skin người chơi khác.",
+		recommendUltra = false,
+		opt = { UltraConcrete = false, ConcreteGround = false, Foliage = true, SmoothSurface = false, OtherSkins = true, SelfSkin = false, LightingFX = true, Particles = true, Lights = false, WorldDecals = false, CompactFog = false, DebrisClean = true, WaterSimplify = true },
+		keep = { KeepTerrainGround = true, KeepFoliage = false, KeepPartMaterials = true, KeepOtherSkins = false, KeepSelfSkin = true, KeepWeapons = true, KeepVehicles = true, KeepNPCs = true, KeepLights = true, KeepDecals = true, KeepWater = true }
+	},
+	["RPG / Action"] = {
+		note = "Cắt hạt chiêu thức, cây cỏ và làm mịn địa hình; giữ vũ khí, NPC nhiệm vụ và biển chỉ dẫn.",
+		recommendUltra = false,
+		opt = { UltraConcrete = false, ConcreteGround = true, Foliage = true, SmoothSurface = true, OtherSkins = true, SelfSkin = false, LightingFX = true, Particles = true, Lights = false, WorldDecals = false, CompactFog = true, DebrisClean = true, WaterSimplify = true },
+		keep = { KeepTerrainGround = false, KeepFoliage = false, KeepPartMaterials = false, KeepOtherSkins = false, KeepSelfSkin = true, KeepWeapons = true, KeepVehicles = true, KeepNPCs = true, KeepLights = true, KeepDecals = true, KeepWater = false }
+	},
+	["Survival / Zombie / Defense"] = {
+		note = "Ổn định FPS khi đông quái & nhiều công trình: xi măng hóa nền đất, giữ đèn và vũ khí sinh tồn.",
+		recommendUltra = true,
+		opt = { UltraConcrete = false, ConcreteGround = true, Foliage = true, SmoothSurface = true, OtherSkins = true, SelfSkin = false, LightingFX = true, Particles = true, Lights = false, WorldDecals = false, CompactFog = true, DebrisClean = true, WaterSimplify = true },
+		keep = { KeepTerrainGround = false, KeepFoliage = false, KeepPartMaterials = false, KeepOtherSkins = false, KeepSelfSkin = true, KeepWeapons = true, KeepVehicles = true, KeepNPCs = false, KeepLights = true, KeepDecals = true, KeepWater = false }
+	},
+	["PvP / Arena / Fighting"] = {
+		note = "Tối đa phản xạ đấu trường: sàn xi măng phẳng, tắt hạt skill thừa và skin đối thủ.",
+		recommendUltra = true,
+		opt = { UltraConcrete = false, ConcreteGround = true, Foliage = true, SmoothSurface = true, OtherSkins = true, SelfSkin = false, LightingFX = true, Particles = true, Lights = false, WorldDecals = false, CompactFog = true, DebrisClean = true, WaterSimplify = true },
+		keep = { KeepTerrainGround = false, KeepFoliage = false, KeepPartMaterials = false, KeepOtherSkins = false, KeepSelfSkin = true, KeepWeapons = true, KeepVehicles = true, KeepNPCs = false, KeepLights = true, KeepDecals = true, KeepWater = false }
+	},
+	["Racing / Driving"] = {
+		note = "Giữ FPS cao khi chạy tốc độ cao: làm mịn cảnh quan, giữ xe cộ và biển báo đường đua.",
+		recommendUltra = false,
+		opt = { UltraConcrete = false, ConcreteGround = true, Foliage = true, SmoothSurface = true, OtherSkins = true, SelfSkin = false, LightingFX = true, Particles = true, Lights = true, WorldDecals = false, CompactFog = true, DebrisClean = true, WaterSimplify = true },
+		keep = { KeepTerrainGround = false, KeepFoliage = false, KeepPartMaterials = false, KeepOtherSkins = false, KeepSelfSkin = true, KeepWeapons = true, KeepVehicles = true, KeepNPCs = false, KeepLights = false, KeepDecals = true, KeepWater = false }
+	},
+	["Horror / Dark Map"] = {
+		note = "Giữ bóng tối, sương mù và đèn pin; chỉ dọn hạt nặng, rác vật lý và cây cỏ thừa.",
+		recommendUltra = false,
+		opt = { UltraConcrete = false, ConcreteGround = false, Foliage = true, SmoothSurface = false, OtherSkins = false, SelfSkin = false, LightingFX = false, Particles = true, Lights = false, WorldDecals = false, CompactFog = false, DebrisClean = true, WaterSimplify = false },
+		keep = { KeepTerrainGround = true, KeepFoliage = false, KeepPartMaterials = true, KeepOtherSkins = true, KeepSelfSkin = true, KeepWeapons = true, KeepVehicles = true, KeepNPCs = true, KeepLights = true, KeepDecals = true, KeepWater = true }
+	},
+	["Anime / Tower Defense"] = {
+		note = "Map nhiều hiệu ứng chiêu thức & wave quái: khuyên dùng Fix Cực Mạnh để chống tụt FPS.",
+		recommendUltra = true,
+		opt = { UltraConcrete = true, ConcreteGround = true, Foliage = true, SmoothSurface = true, OtherSkins = true, SelfSkin = false, LightingFX = true, Particles = true, Lights = true, WorldDecals = false, CompactFog = true, DebrisClean = true, WaterSimplify = true },
+		keep = { KeepTerrainGround = false, KeepFoliage = false, KeepPartMaterials = false, KeepOtherSkins = false, KeepSelfSkin = true, KeepWeapons = true, KeepVehicles = true, KeepNPCs = false, KeepLights = false, KeepDecals = true, KeepWater = false }
+	},
+	["Standard (Tổng hợp)"] = {
+		note = "Cân bằng giữa độ mượt FPS và khả năng nhìn rõ địa hình cho mọi map Roblox.",
+		recommendUltra = false,
+		opt = { UltraConcrete = false, ConcreteGround = true, Foliage = true, SmoothSurface = true, OtherSkins = true, SelfSkin = false, LightingFX = true, Particles = true, Lights = true, WorldDecals = false, CompactFog = true, DebrisClean = true, WaterSimplify = true },
+		keep = { KeepTerrainGround = false, KeepFoliage = false, KeepPartMaterials = false, KeepOtherSkins = false, KeepSelfSkin = true, KeepWeapons = true, KeepVehicles = true, KeepNPCs = false, KeepLights = false, KeepDecals = true, KeepWater = false }
+	}
+}
+
+-- Deep Map Scanner Stats
+local stats = {
+	Parts = 0,
+	MeshParts = 0,
+	UnanchoredParts = 0,
+	Foliage = 0,
+	SurfaceApps = 0,
+	MaterialVariants = 0,
+	DecalsTextures = 0,
+	Particles = 0,
+	Lights = 0,
+	PostFX = 0,
+	Sounds = 0,
+	TerrainDecor = false,
+	Tools = 0,
+	Vehicles = 0,
+	NPCs = 0,
+	RecommendText = "Đề xuất: Chế độ Chuẩn + Mặt đất xi măng"
+}
+
+-- Backup State for Full/Selective Restore
+local backupLighting = nil
+local backupFog = nil
+local backupTerrainColors = nil
+local backupTerrainProps = nil
+local backupSky = nil
+
+local backupBuckets = {
+	UltraConcrete = {},
+	ConcreteGround = {},
+	Foliage = {},
+	SmoothSurface = {},
+	OtherSkins = {},
+	SelfSkin = {},
+	Particles = {},
+	Lights = {},
+	WorldDecals = {},
+	DebrisClean = {}
+}
+
+-- Throttled DescendantAdded Queue (40 instances per frame to avoid lag spikes)
+local pendingQueue = {}
+local queuedSet = {}
+local descendantConn = nil
+local queueHeartbeatConn = nil
+local charConns = {}
+
+task.spawn(function()
+	local ok, info = pcall(function()
+		return MarketplaceService:GetProductInfoAsync(game.PlaceId)
+	end)
+	if ok and info and info.Name then
+		placeTitle = info.Name
+	else
+		placeTitle = "Place #" .. tostring(game.PlaceId)
+	end
+end)
+
+local FOLIAGE_TERMS = {
+	"tree", "leaf", "leaves", "foliage", "grass", "bush", "shrub", "canopy",
+	"branch", "twig", "fern", "moss", "vine", "plant", "weed", "flora",
+	"cây", "lá", "cỏ", "bụi", "rừng", "tán"
+}
+
+local GROUND_TERMS = {
+	"ground", "floor", "road", "street", "sidewalk", "pavement", "path", "dirt",
+	"grass", "sand", "snow", "mud", "terrain", "baseplate", "platform", "field",
+	"mặt đất", "nền", "đường", "sàn", "bãi"
+}
+
+local TERRAIN_CONVERT_MATERIALS = {
+	Enum.Material.Grass,
+	Enum.Material.LeafyGrass,
+	Enum.Material.Ground,
+	Enum.Material.Mud,
+	Enum.Material.Sand,
+	Enum.Material.Rock,
+	Enum.Material.Slate,
+	Enum.Material.CrackedLava,
+	Enum.Material.Snow,
+	Enum.Material.Ice,
+	Enum.Material.Salt,
+	Enum.Material.Sandstone,
+	Enum.Material.Limestone,
+	Enum.Material.Basalt,
+	Enum.Material.Pavement,
+	Enum.Material.Cobblestone,
+	Enum.Material.Brick,
+	Enum.Material.Asphalt,
+	Enum.Material.Glacier,
+	Enum.Material.WoodPlanks
+}
+
+local function matchesKeywordList(obj, terms, maxAncestorDepth)
+	local nameLower = string.lower(obj.Name)
+	for _, kw in ipairs(terms) do
+		if string.find(nameLower, kw, 1, true) then
+			return true
+		end
+	end
+	local cur = obj.Parent
+	local d = 0
+	while cur and cur ~= Workspace and d < (maxAncestorDepth or 3) do
+		local pLower = string.lower(cur.Name)
+		for _, kw in ipairs(terms) do
+			if string.find(pLower, kw, 1, true) then
+				return true
+			end
+		end
+		cur = cur.Parent
+		d += 1
+	end
+	return false
+end
+
+local function isFoliageInstance(obj)
+	if not obj or obj.Name == "Terrain" then return false end
+	if obj:IsA("BasePart") then
+		if obj.Material == Enum.Material.Grass or obj.Material == Enum.Material.LeafyGrass then
+			return true
+		end
+	end
+	return matchesKeywordList(obj, FOLIAGE_TERMS, 4)
+end
+
+local function isGroundOrFloorPart(obj)
+	if not obj or not obj:IsA("BasePart") or obj.Name == "Terrain" then return false end
+	if not obj.Anchored then return false end
+	if obj.Material == Enum.Material.Grass or obj.Material == Enum.Material.LeafyGrass or obj.Material == Enum.Material.Ground or obj.Material == Enum.Material.Sand or obj.Material == Enum.Material.Mud or obj.Material == Enum.Material.Snow or obj.Material == Enum.Material.Rock or obj.Material == Enum.Material.Slate or obj.Material == Enum.Material.Pavement or obj.Material == Enum.Material.Cobblestone then
+		return true
+	end
+	if obj.Size.X >= 18 and obj.Size.Z >= 18 and obj.Size.Y <= 24 then
+		if matchesKeywordList(obj, GROUND_TERMS, 2) then
+			return true
+		end
+	end
+	return false
+end
+
+local function getCharacterOwner(obj)
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr.Character and obj:IsDescendantOf(plr.Character) then
+			return plr
+		end
+	end
+	return nil
+end
+
+-- Strict Protection Whitelist Check (Always honored, even in UltraConcrete mode!)
+local function isProtected(obj, bucketKey)
+	if not obj then return false end
+
+	if bucketKey == "ConcreteGround" and protectState.KeepTerrainGround then return true end
+	if bucketKey == "Foliage" and protectState.KeepFoliage then return true end
+	if bucketKey == "SmoothSurface" and protectState.KeepPartMaterials then return true end
+	if bucketKey == "OtherSkins" and protectState.KeepOtherSkins then return true end
+	if bucketKey == "SelfSkin" and protectState.KeepSelfSkin then return true end
+	if bucketKey == "Lights" and protectState.KeepLights then return true end
+	if bucketKey == "WorldDecals" and protectState.KeepDecals then return true end
+
+	local charOwner = getCharacterOwner(obj)
+	if charOwner then
+		if charOwner == LocalPlayer and protectState.KeepSelfSkin then
+			return true
+		elseif charOwner ~= LocalPlayer and protectState.KeepOtherSkins then
+			return true
+		end
+	end
+
+	if protectState.KeepTerrainGround and (obj:IsA("Terrain") or isGroundOrFloorPart(obj)) then
+		return true
+	end
+	if protectState.KeepFoliage and isFoliageInstance(obj) then
+		return true
+	end
+	if protectState.KeepPartMaterials and obj:IsA("BasePart") and not charOwner then
+		return true
+	end
+	if protectState.KeepLights and (obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight")) then
+		return true
+	end
+	if protectState.KeepDecals and (obj:IsA("Decal") or obj:IsA("Texture")) and not charOwner then
+		return true
+	end
+
+	if protectState.KeepWeapons then
+		if obj:IsA("Tool") or obj:IsA("HopperBin") or obj:FindFirstAncestorWhichIsA("Tool") or obj:FindFirstAncestorWhichIsA("HopperBin") then
+			return true
+		end
+	end
+
+	if protectState.KeepVehicles then
+		if obj:IsA("VehicleSeat") or obj:FindFirstAncestorWhichIsA("VehicleSeat") then
+			return true
+		end
+		local cur = obj
+		local d = 0
+		while cur and cur ~= Workspace and d < 4 do
+			local n = string.lower(cur.Name)
+			if string.find(n, "car", 1, true) or string.find(n, "vehicle", 1, true) or string.find(n, "boat", 1, true) or string.find(n, "plane", 1, true) or string.find(n, "chassis", 1, true) then
+				return true
+			end
+			cur = cur.Parent
+			d += 1
+		end
+	end
+
+	if protectState.KeepNPCs then
+		local cur = obj.Parent
+		while cur and cur ~= Workspace do
+			if cur:IsA("Model") and cur:FindFirstChildOfClass("Humanoid") then
+				local isPlayerModel = false
+				for _, plr in ipairs(Players:GetPlayers()) do
+					if plr.Character == cur then
+						isPlayerModel = true
+						break
+					end
+				end
+				if not isPlayerModel then
+					return true
+				end
+			end
+			cur = cur.Parent
+		end
+	end
+
+	return false
+end
+
+local function recordBackup(bucket, obj, data)
+	if obj and bucket and not bucket[obj] then
+		bucket[obj] = data
+	end
+end
+
+local function restoreRecord(obj, rec)
+	if not obj or not obj.Parent or not rec then return end
+	pcall(function()
+		if rec.Enabled ~= nil then obj.Enabled = rec.Enabled end
+		if rec.Transparency ~= nil then obj.Transparency = rec.Transparency end
+		if rec.LocalTransparencyModifier ~= nil and obj:IsA("BasePart") then
+			obj.LocalTransparencyModifier = rec.LocalTransparencyModifier
+		end
+		if rec.CastShadow ~= nil and obj:IsA("BasePart") then
+			obj.CastShadow = rec.CastShadow
+		end
+		if rec.Material ~= nil and obj:IsA("BasePart") then
+			obj.Material = rec.Material
+		end
+		if rec.MaterialVariant ~= nil and obj:IsA("BasePart") then
+			obj.MaterialVariant = rec.MaterialVariant
+		end
+		if rec.Color ~= nil and obj:IsA("BasePart") then
+			obj.Color = rec.Color
+		end
+		if rec.RenderFidelity ~= nil and obj:IsA("MeshPart") then
+			obj.RenderFidelity = rec.RenderFidelity
+		end
+		if rec.Parent ~= nil then
+			obj.Parent = rec.Parent
+		end
+	end)
+end
+
+local function restoreEntireBucket(bucketKey)
+	local bucket = backupBuckets[bucketKey]
+	if not bucket then return end
+	local step = 0
+	for obj, rec in pairs(bucket) do
+		restoreRecord(obj, rec)
+		step += 1
+		if step % 450 == 0 then
+			task.wait()
+		end
+	end
+	table.clear(bucket)
+end
+
+local function restoreProtectedInBucket(bucketKey)
+	local bucket = backupBuckets[bucketKey]
+	if not bucket then return end
+	local cleared = {}
+	for obj, rec in pairs(bucket) do
+		if isProtected(obj, bucketKey) then
+			restoreRecord(obj, rec)
+			table.insert(cleared, obj)
+		end
+	end
+	for _, obj in ipairs(cleared) do
+		bucket[obj] = nil
+	end
+end
+
+-- Terrain & Ground Concrete Management
+local function applyTerrainConcreteAndWater()
+	local terrain = Workspace:FindFirstChildOfClass("Terrain")
+	if not terrain then return end
+
+	local wantConcreteTerrain = (optState.ConcreteGround or optState.UltraConcrete) and (not protectState.KeepTerrainGround)
+	local wantFoliageOff = (optState.Foliage or optState.ConcreteGround or optState.UltraConcrete) and (not protectState.KeepFoliage) and (not protectState.KeepTerrainGround)
+	local wantWaterSimple = (optState.WaterSimplify or optState.UltraConcrete) and (not protectState.KeepWater)
+
+	if wantConcreteTerrain then
+		if not backupTerrainColors then
+			backupTerrainColors = {}
+			for _, mat in ipairs(TERRAIN_CONVERT_MATERIALS) do
+				local ok, col = pcall(function()
+					return terrain:GetMaterialColor(mat)
+				end)
+				if ok and col then
+					backupTerrainColors[mat] = col
+				end
+			end
+		end
+		for _, mat in ipairs(TERRAIN_CONVERT_MATERIALS) do
+			pcall(function()
+				terrain:SetMaterialColor(mat, CONCRETE_GREY)
+			end)
+		end
+	elseif backupTerrainColors then
+		for mat, oldCol in pairs(backupTerrainColors) do
+			pcall(function()
+				terrain:SetMaterialColor(mat, oldCol)
+			end)
+		end
+		backupTerrainColors = nil
+	end
+
+	if wantFoliageOff or wantWaterSimple then
+		if not backupTerrainProps then
+			backupTerrainProps = {
+				Decoration = terrain.Decoration,
+				WaterWaveSize = terrain.WaterWaveSize,
+				WaterWaveSpeed = terrain.WaterWaveSpeed,
+				WaterReflectance = terrain.WaterReflectance,
+				WaterTransparency = terrain.WaterTransparency
+			}
+		end
+		pcall(function()
+			if wantFoliageOff then
+				terrain.Decoration = false
+			elseif backupTerrainProps then
+				terrain.Decoration = backupTerrainProps.Decoration
+			end
+
+			if wantWaterSimple then
+				terrain.WaterWaveSize = 0
+				terrain.WaterWaveSpeed = 0
+				terrain.WaterReflectance = 0
+				terrain.WaterTransparency = 0.15
+			elseif backupTerrainProps then
+				terrain.WaterWaveSize = backupTerrainProps.WaterWaveSize
+				terrain.WaterWaveSpeed = backupTerrainProps.WaterWaveSpeed
+				terrain.WaterReflectance = backupTerrainProps.WaterReflectance
+				terrain.WaterTransparency = backupTerrainProps.WaterTransparency
+			end
+		end)
+	elseif backupTerrainProps then
+		pcall(function()
+			terrain.Decoration = backupTerrainProps.Decoration
+			terrain.WaterWaveSize = backupTerrainProps.WaterWaveSize
+			terrain.WaterWaveSpeed = backupTerrainProps.WaterWaveSpeed
+			terrain.WaterReflectance = backupTerrainProps.WaterReflectance
+			terrain.WaterTransparency = backupTerrainProps.WaterTransparency
+		end)
+		backupTerrainProps = nil
+	end
+end
+
+local function applyLightingAndFog()
+	local wantLightingOff = optState.LightingFX or optState.UltraConcrete
+	if wantLightingOff then
+		if not backupLighting then
+			backupLighting = {
+				GlobalShadows = Lighting.GlobalShadows,
+				Brightness = Lighting.Brightness,
+				Technology = Lighting.Technology,
+				EnvironmentDiffuseScale = Lighting.EnvironmentDiffuseScale,
+				EnvironmentSpecularScale = Lighting.EnvironmentSpecularScale,
+				PostFX = {}
+			}
+			for _, child in ipairs(Lighting:GetChildren()) do
+				if child:IsA("PostEffect") or child:IsA("Atmosphere") then
+					backupLighting.PostFX[child] = child:IsA("Atmosphere") and child.Density or child.Enabled
+				end
+			end
+		end
+		pcall(function()
+			Lighting.GlobalShadows = false
+			Lighting.Brightness = math.max(Lighting.Brightness, 1.5)
+			Lighting.EnvironmentDiffuseScale = 0
+			Lighting.EnvironmentSpecularScale = 0
+			if optState.UltraConcrete then
+				pcall(function()
+					Lighting.Technology = Enum.Technology.Compatibility
+				end)
+			end
+			for fx in pairs(backupLighting.PostFX) do
+				if fx and fx.Parent then
+					if fx:IsA("Atmosphere") then
+						fx.Density = 0
+					else
+						fx.Enabled = false
+					end
+				end
+			end
+		end)
+	elseif backupLighting then
+		pcall(function()
+			Lighting.GlobalShadows = backupLighting.GlobalShadows
+			Lighting.Brightness = backupLighting.Brightness
+			Lighting.EnvironmentDiffuseScale = backupLighting.EnvironmentDiffuseScale
+			Lighting.EnvironmentSpecularScale = backupLighting.EnvironmentSpecularScale
+			pcall(function()
+				Lighting.Technology = backupLighting.Technology
+			end)
+			for fx, oldVal in pairs(backupLighting.PostFX) do
+				if fx and fx.Parent then
+					if fx:IsA("Atmosphere") then
+						fx.Density = oldVal
+					else
+						fx.Enabled = oldVal
+					end
+				end
+			end
+		end)
+		backupLighting = nil
+	end
+
+	-- Compact Fog / Render Distance
+	if optState.CompactFog then
+		if not backupFog then
+			backupFog = {
+				FogStart = Lighting.FogStart,
+				FogEnd = Lighting.FogEnd
+			}
+		end
+		pcall(function()
+			if Lighting.FogEnd > 1400 then
+				Lighting.FogStart = 450
+				Lighting.FogEnd = 1400
+			end
+		end)
+	elseif backupFog then
+		pcall(function()
+			Lighting.FogStart = backupFog.FogStart
+			Lighting.FogEnd = backupFog.FogEnd
+		end)
+		backupFog = nil
+	end
+
+	-- Sky simplification in UltraConcrete mode
+	local sky = Lighting:FindFirstChildOfClass("Sky")
+	if optState.UltraConcrete and sky then
+		if not backupSky then
+			backupSky = {
+				CelestialBodiesShown = sky.CelestialBodiesShown,
+				StarCount = sky.StarCount
+			}
+		end
+		pcall(function()
+			sky.CelestialBodiesShown = false
+			sky.StarCount = 0
+		end)
+	elseif backupSky and sky then
+		pcall(function()
+			sky.CelestialBodiesShown = backupSky.CelestialBodiesShown
+			sky.StarCount = backupSky.StarCount
+		end)
+		backupSky = nil
+	end
+end
+
+local function simplifyCharacterPart(obj, bucket)
+	if obj:IsA("Shirt") or obj:IsA("Pants") or obj:IsA("ShirtGraphic") or obj:IsA("CharacterMesh") or obj:IsA("SurfaceAppearance") then
+		recordBackup(bucket, obj, { Parent = obj.Parent })
+		obj.Parent = nil
+	elseif obj:IsA("Decal") or obj:IsA("Texture") then
+		if obj.Transparency < 1 then
+			recordBackup(bucket, obj, { Transparency = obj.Transparency })
+			obj.Transparency = 1
+		end
+	elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") then
+		if obj.Enabled then
+			recordBackup(bucket, obj, { Enabled = true })
+			obj.Enabled = false
+		end
+	elseif obj:IsA("BasePart") then
+		local rec = {}
+		if obj.Parent and obj.Parent:IsA("Accessory") and obj.LocalTransparencyModifier < 1 then
+			rec.LocalTransparencyModifier = obj.LocalTransparencyModifier
+			obj.LocalTransparencyModifier = 1
+		end
+		if obj.CastShadow then
+			rec.CastShadow = true
+			obj.CastShadow = false
+		end
+		if next(rec) then
+			recordBackup(bucket, obj, rec)
+		end
+	end
+end
+
+local function optimizeObjectForFeature(obj, key)
+	if not obj or not obj.Parent or obj.Name == "Terrain" then return end
+
+	if key == "UltraConcrete" then
+		if isProtected(obj, "UltraConcrete") then return end
+		local owner = getCharacterOwner(obj)
+		if owner then
+			simplifyCharacterPart(obj, backupBuckets.UltraConcrete)
+			return
+		end
+		if obj:IsA("BasePart") then
+			local rec = {}
+			local modified = false
+			if obj.CastShadow then
+				rec.CastShadow = true
+				obj.CastShadow = false
+				modified = true
+			end
+			if obj.MaterialVariant ~= "" then
+				rec.MaterialVariant = obj.MaterialVariant
+				obj.MaterialVariant = ""
+				modified = true
+			end
+			local targetMat = isGroundOrFloorPart(obj) and Enum.Material.Concrete or Enum.Material.SmoothPlastic
+			if obj.Material ~= targetMat and obj.Transparency < 0.95 then
+				rec.Material = obj.Material
+				obj.Material = targetMat
+				modified = true
+			end
+			local targetColor = isGroundOrFloorPart(obj) and ULTRA_GREY_DARK or ULTRA_GREY_LIGHT
+			if obj.Color ~= targetColor and obj.Transparency < 0.95 then
+				rec.Color = obj.Color
+				obj.Color = targetColor
+				modified = true
+			end
+			if obj:IsA("MeshPart") and obj.RenderFidelity ~= Enum.RenderFidelity.Performance then
+				rec.RenderFidelity = obj.RenderFidelity
+				obj.RenderFidelity = Enum.RenderFidelity.Performance
+				modified = true
+			end
+			if modified then
+				recordBackup(backupBuckets.UltraConcrete, obj, rec)
+			end
+		elseif obj:IsA("SurfaceAppearance") then
+			recordBackup(backupBuckets.UltraConcrete, obj, { Parent = obj.Parent })
+			obj.Parent = nil
+		elseif obj:IsA("Decal") or obj:IsA("Texture") then
+			if obj.Transparency < 1 then
+				recordBackup(backupBuckets.UltraConcrete, obj, { Transparency = obj.Transparency })
+				obj.Transparency = 1
+			end
+		elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") or obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
+			if obj.Enabled then
+				recordBackup(backupBuckets.UltraConcrete, obj, { Enabled = true })
+				obj.Enabled = false
+			end
+		end
+
+	elseif key == "ConcreteGround" then
+		if isProtected(obj, "ConcreteGround") then return end
+		if isGroundOrFloorPart(obj) then
+			local rec = {}
+			local modified = false
+			if obj.Material ~= Enum.Material.Concrete then
+				rec.Material = obj.Material
+				obj.Material = Enum.Material.Concrete
+				modified = true
+			end
+			if obj.Color ~= CONCRETE_GREY then
+				rec.Color = obj.Color
+				obj.Color = CONCRETE_GREY
+				modified = true
+			end
+			if obj.MaterialVariant ~= "" then
+				rec.MaterialVariant = obj.MaterialVariant
+				obj.MaterialVariant = ""
+				modified = true
+			end
+			if modified then
+				recordBackup(backupBuckets.ConcreteGround, obj, rec)
+			end
+		end
+
+	elseif key == "Foliage" then
+		if isProtected(obj, "Foliage") then return end
+		if isFoliageInstance(obj) then
+			if obj:IsA("BasePart") then
+				local rec = {}
+				local modified = false
+				if obj.CastShadow then
+					rec.CastShadow = true
+					obj.CastShadow = false
+					modified = true
+				end
+				if obj:IsA("MeshPart") and obj.RenderFidelity ~= Enum.RenderFidelity.Performance then
+					rec.RenderFidelity = obj.RenderFidelity
+					obj.RenderFidelity = Enum.RenderFidelity.Performance
+					modified = true
+				end
+				local volume = obj.Size.X * obj.Size.Y * obj.Size.Z
+				if volume <= 20 and obj.Transparency < 1 then
+					rec.Transparency = obj.Transparency
+					obj.Transparency = 1
+					modified = true
+				elseif obj.Material ~= Enum.Material.SmoothPlastic then
+					rec.Material = obj.Material
+					obj.Material = Enum.Material.SmoothPlastic
+					modified = true
+				end
+				if modified then
+					recordBackup(backupBuckets.Foliage, obj, rec)
+				end
+			elseif obj:IsA("Decal") or obj:IsA("Texture") then
+				if obj.Transparency < 1 then
+					recordBackup(backupBuckets.Foliage, obj, { Transparency = obj.Transparency })
+					obj.Transparency = 1
+				end
+			elseif obj:IsA("SurfaceAppearance") then
+				recordBackup(backupBuckets.Foliage, obj, { Parent = obj.Parent })
+				obj.Parent = nil
+			end
+		end
+
+	elseif key == "SmoothSurface" then
+		if isProtected(obj, "SmoothSurface") then return end
+		if getCharacterOwner(obj) then return end
+		if obj:IsA("BasePart") then
+			local rec = {}
+			local modified = false
+			if obj.CastShadow then
+				rec.CastShadow = true
+				obj.CastShadow = false
+				modified = true
+			end
+			if obj.MaterialVariant ~= "" then
+				rec.MaterialVariant = obj.MaterialVariant
+				obj.MaterialVariant = ""
+				modified = true
+			end
+			if obj.Material ~= Enum.Material.SmoothPlastic and obj.Material ~= Enum.Material.Concrete and obj.Material ~= Enum.Material.Neon then
+				rec.Material = obj.Material
+				obj.Material = Enum.Material.SmoothPlastic
+				modified = true
+			end
+			if obj:IsA("MeshPart") and obj.RenderFidelity ~= Enum.RenderFidelity.Performance then
+				rec.RenderFidelity = obj.RenderFidelity
+				obj.RenderFidelity = Enum.RenderFidelity.Performance
+				modified = true
+			end
+			if modified then
+				recordBackup(backupBuckets.SmoothSurface, obj, rec)
+			end
+		elseif obj:IsA("SurfaceAppearance") then
+			recordBackup(backupBuckets.SmoothSurface, obj, { Parent = obj.Parent })
+			obj.Parent = nil
+		elseif obj:IsA("Texture") then
+			if obj.Transparency < 1 then
+				recordBackup(backupBuckets.SmoothSurface, obj, { Transparency = obj.Transparency })
+				obj.Transparency = 1
+			end
+		end
+
+	elseif key == "OtherSkins" then
+		if isProtected(obj, "OtherSkins") then return end
+		local owner = getCharacterOwner(obj)
+		if owner and owner ~= LocalPlayer then
+			simplifyCharacterPart(obj, backupBuckets.OtherSkins)
+		end
+
+	elseif key == "SelfSkin" then
+		if isProtected(obj, "SelfSkin") then return end
+		local owner = getCharacterOwner(obj)
+		if owner and owner == LocalPlayer then
+			simplifyCharacterPart(obj, backupBuckets.SelfSkin)
+		end
+
+	elseif key == "Particles" then
+		if isProtected(obj, "Particles") then return end
+		if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") then
+			if obj.Enabled then
+				recordBackup(backupBuckets.Particles, obj, { Enabled = true })
+				obj.Enabled = false
+			end
+		end
+
+	elseif key == "Lights" then
+		if isProtected(obj, "Lights") then return end
+		if obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
+			if obj.Enabled then
+				recordBackup(backupBuckets.Lights, obj, { Enabled = true })
+				obj.Enabled = false
+			end
+		end
+
+	elseif key == "WorldDecals" then
+		if isProtected(obj, "WorldDecals") then return end
+		if getCharacterOwner(obj) then return end
+		if obj:IsA("Decal") or obj:IsA("Texture") then
+			if obj.Transparency < 1 then
+				recordBackup(backupBuckets.WorldDecals, obj, { Transparency = obj.Transparency })
+				obj.Transparency = 1
+			end
+		end
+
+	elseif key == "DebrisClean" then
+		if isProtected(obj, "DebrisClean") then return end
+		if getCharacterOwner(obj) then return end
+		if obj:IsA("BasePart") and not obj.Anchored and not obj.CanCollide then
+			local vol = obj.Size.X * obj.Size.Y * obj.Size.Z
+			if vol <= 4 and obj.Transparency < 1 then
+				recordBackup(backupBuckets.DebrisClean, obj, { Transparency = obj.Transparency, CastShadow = obj.CastShadow })
+				obj.Transparency = 1
+				obj.CastShadow = false
+			end
+		end
+	end
+end
+
+local OBJECT_BUCKETS = {
+	"UltraConcrete",
+	"ConcreteGround",
+	"Foliage",
+	"SmoothSurface",
+	"OtherSkins",
+	"SelfSkin",
+	"Particles",
+	"Lights",
+	"WorldDecals",
+	"DebrisClean"
+}
+
+-- Throttled DescendantAdded Queue (~40 objects per frame)
+local function ensureThrottledQueueActive()
+	local anyActive = false
+	for _, key in ipairs(OBJECT_BUCKETS) do
+		if optState[key] then
+			anyActive = true
+			break
+		end
+	end
+
+	if anyActive then
+		if not descendantConn then
+			descendantConn = Workspace.DescendantAdded:Connect(function(obj)
+				if not queuedSet[obj] then
+					queuedSet[obj] = true
+					table.insert(pendingQueue, obj)
+				end
+			end)
+		end
+		if not queueHeartbeatConn then
+			queueHeartbeatConn = RunService.Heartbeat:Connect(function()
+				local count = #pendingQueue
+				if count == 0 then return end
+				local budget = math.min(40, count)
+				for _ = 1, budget do
+					local obj = table.remove(pendingQueue, 1)
+					if obj then
+						queuedSet[obj] = nil
+						if obj.Parent then
+							for _, key in ipairs(OBJECT_BUCKETS) do
+								if optState[key] then
+									pcall(optimizeObjectForFeature, obj, key)
+								end
+							end
+						end
+					end
+				end
+			end)
+		end
+	else
+		if descendantConn then
+			descendantConn:Disconnect()
+			descendantConn = nil
+		end
+		if queueHeartbeatConn then
+			queueHeartbeatConn:Disconnect()
+			queueHeartbeatConn = nil
+		end
+		table.clear(pendingQueue)
+		table.clear(queuedSet)
+	end
+end
+
+local function runFullSync()
+	if isProcessing then return end
+	isProcessing = true
+
+	applyLightingAndFog()
+	applyTerrainConcreteAndWater()
+
+	local activeKeys = {}
+	for _, key in ipairs(OBJECT_BUCKETS) do
+		restoreProtectedInBucket(key)
+		if optState[key] then
+			table.insert(activeKeys, key)
+		else
+			restoreEntireBucket(key)
+		end
+	end
+
+	if #activeKeys > 0 then
+		local all = Workspace:GetDescendants()
+		local chunk = 360
+		for i = 1, #all, chunk do
+			for j = i, math.min(i + chunk - 1, #all) do
+				local obj = all[j]
+				for _, key in ipairs(activeKeys) do
+					if optState[key] then
+						pcall(optimizeObjectForFeature, obj, key)
+					end
+				end
+			end
+			task.wait()
+		end
+	end
+
+	ensureThrottledQueueActive()
+	isProcessing = false
+end
+
+local function detectMapGenre()
+	local mode = SENSITIVITY_MODES[sensitivityIdx] or "Tự động cân bằng"
+	if mode == "Khóa thủ công" then
+		detectedGenre = GENRES[selectedGenreIdx] or "Standard (Tổng hợp)"
+		detectedConfidence = 100
+		return
+	end
+
+	local mult = (mode == "Nhạy cao") and 1.3 or ((mode == "Nghiêm ngặt") and 0.75 or 1.0)
+	local nameLower = string.lower(placeTitle or "")
+	local scores = {}
+	for _, g in ipairs(GENRES) do
+		scores[g] = 0
+	end
+
+	local function boostByName(genre, words, pts)
+		for _, w in ipairs(words) do
+			if string.find(nameLower, w, 1, true) then
+				scores[genre] += pts
+				break
+			end
+		end
+	end
+
+	boostByName("FPS / Shooter", { "fps", "gun", "shoot", "sniper", "arsenal", "strike", "war", "bắn súng" }, 45)
+	boostByName("Open World / City", { "world", "city", "town", "rp", "roleplay", "life", "island", "explore", "brookhaven" }, 45)
+	boostByName("Simulator / Tycoon", { "simulator", "tycoon", "pet", "click", "farm", "hatch", "mining", "factory" }, 45)
+	boostByName("Obby / Parkour", { "obby", "parkour", "tower", "hell", "stage", "jump", "escape" }, 45)
+	boostByName("RPG / Action", { "rpg", "dungeon", "quest", "sword", "blade", "piece", "fruit", "hero" }, 45)
+	boostByName("Survival / Zombie / Defense", { "survival", "survive", "defense", "zombie", "apocalypse", "wave", "sinh tồn" }, 45)
+	boostByName("PvP / Arena / Fighting", { "pvp", "arena", "duel", "battlegrounds", "fighting", "brawl", "combat" }, 45)
+	boostByName("Racing / Driving", { "race", "racing", "drift", "drive", "car", "speed", "đua xe" }, 45)
+	boostByName("Horror / Dark Map", { "horror", "scary", "backrooms", "doors", "mimic", "night", "dark", "haunted", "kinh dị" }, 45)
+	boostByName("Anime / Tower Defense", { "anime", "td", "tower defense", "summon", "demon", "ninja", "pirate" }, 45)
+
+	if stats.Tools >= 5 then scores["FPS / Shooter"] += math.floor(35 * mult) end
+	if stats.Foliage >= 45 or stats.Parts >= 6500 then scores["Open World / City"] += math.floor(35 * mult) end
+	if stats.Particles >= 45 and stats.Lights >= 20 then scores["Simulator / Tycoon"] += math.floor(35 * mult) end
+	if stats.NPCs >= 8 then
+		scores["RPG / Action"] += math.floor(28 * mult)
+		scores["Survival / Zombie / Defense"] += math.floor(26 * mult)
+	end
+	if stats.Vehicles >= 3 then scores["Racing / Driving"] += math.floor(38 * mult) end
+	if Lighting.Brightness <= 0.85 or Lighting.FogEnd <= 350 then scores["Horror / Dark Map"] += math.floor(42 * mult) end
+
+	local bestGenre = "Standard (Tổng hợp)"
+	local bestScore = 25
+	for g, sc in pairs(scores) do
+		if sc > bestScore then
+			bestScore = sc
+			bestGenre = g
+		end
+	end
+
+	detectedGenre = bestGenre
+	detectedConfidence = math.clamp(45 + bestScore, 50, 99)
+	for i, g in ipairs(GENRES) do
+		if g == bestGenre then
+			selectedGenreIdx = i
+			break
+		end
+	end
+end
+
+local function scanMapResources()
+	local terrain = Workspace:FindFirstChildOfClass("Terrain")
+	stats = {
+		Parts = 0,
+		MeshParts = 0,
+		UnanchoredParts = 0,
+		Foliage = 0,
+		SurfaceApps = 0,
+		MaterialVariants = 0,
+		DecalsTextures = 0,
+		Particles = 0,
+		Lights = 0,
+		PostFX = 0,
+		Sounds = 0,
+		TerrainDecor = terrain and terrain.Decoration or false,
+		Tools = 0,
+		Vehicles = 0,
+		NPCs = 0,
+		RecommendText = ""
+	}
+
+	for _, child in ipairs(Lighting:GetChildren()) do
+		if child:IsA("PostEffect") or child:IsA("Atmosphere") then
+			stats.PostFX += 1
+		end
+	end
+
+	local playerChars = {}
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr.Character then
+			playerChars[plr.Character] = true
+		end
+	end
+
+	local all = Workspace:GetDescendants()
+	for i, obj in ipairs(all) do
+		if isFoliageInstance(obj) then
+			stats.Foliage += 1
+		end
+		if obj:IsA("MeshPart") then
+			stats.MeshParts += 1
+			if not obj.Anchored then stats.UnanchoredParts += 1 end
+			if obj.MaterialVariant ~= "" then stats.MaterialVariants += 1 end
+		elseif obj:IsA("BasePart") then
+			stats.Parts += 1
+			if not obj.Anchored then stats.UnanchoredParts += 1 end
+			if obj.MaterialVariant ~= "" then stats.MaterialVariants += 1 end
+		elseif obj:IsA("SurfaceAppearance") then
+			stats.SurfaceApps += 1
+		elseif obj:IsA("Decal") or obj:IsA("Texture") then
+			stats.DecalsTextures += 1
+		elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") then
+			stats.Particles += 1
+		elseif obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
+			stats.Lights += 1
+		elseif obj:IsA("Sound") then
+			stats.Sounds += 1
+		elseif obj:IsA("Tool") or obj:IsA("HopperBin") then
+			stats.Tools += 1
+		elseif obj:IsA("VehicleSeat") then
+			stats.Vehicles += 1
+		elseif obj:IsA("Humanoid") and obj.Parent and not playerChars[obj.Parent] then
+			stats.NPCs += 1
+		end
+
+		if i % 1600 == 0 then
+			task.wait()
+		end
+	end
+
+	detectMapGenre()
+
+	local totalHeavy = stats.Parts + (stats.MeshParts * 2) + (stats.Particles * 5) + (stats.SurfaceApps * 4)
+	if totalHeavy >= 12000 or (GENRE_PRESETS[detectedGenre] and GENRE_PRESETS[detectedGenre].recommendUltra) then
+		stats.RecommendText = "★ Map nặng đô! Khuyên bật ⚡ Fix Cực Mạnh (Xi Măng Tối Giản)."
+	else
+		stats.RecommendText = "★ Map mức vừa: Khuyên bật Mặt đất xi măng + Làm mịn bề mặt."
+	end
+end
+
+local function setupCharacterListener(plr)
+	if charConns[plr] then
+		charConns[plr]:Disconnect()
+		charConns[plr] = nil
+	end
+	charConns[plr] = plr.CharacterAdded:Connect(function()
+		task.wait(0.6)
+		if optState.UltraConcrete or optState.OtherSkins or optState.SelfSkin then
+			runFullSync()
+		end
+	end)
+end
+
+for _, plr in ipairs(Players:GetPlayers()) do
+	setupCharacterListener(plr)
+end
+Players.PlayerAdded:Connect(setupCharacterListener)
+Players.PlayerRemoving:Connect(function(plr)
+	if charConns[plr] then
+		charConns[plr]:Disconnect()
+		charConns[plr] = nil
+	end
+end)
+
+-- Safe Viewport Helper (Prevents Roblox Topbar overlap & off-screen trapping)
+local function getSafeBounds(frameWidth, frameHeight)
+	local cam = Workspace.CurrentCamera
+	local vp = cam and cam.ViewportSize or Vector2.new(900, 420)
+	local topLeftInset, bottomRightInset = GuiService:GetGuiInset()
+	local minX = math.max(8, topLeftInset.X + 6)
+	local minY = math.max(8, topLeftInset.Y + 6)
+	local maxX = math.max(minX, vp.X - bottomRightInset.X - frameWidth - 8)
+	local maxY = math.max(minY, vp.Y - bottomRightInset.Y - frameHeight - 8)
+	return minX, minY, maxX, maxY, vp, topLeftInset
+end
+
+local function clampFrameToSafeBounds(frame)
+	local size = frame.AbsoluteSize
+	local w = (size.X > 10) and size.X or 324
+	local h = (size.Y > 10) and size.Y or 46
+	local minX, minY, maxX, maxY = getSafeBounds(w, h)
+	local curX = frame.Position.X.Offset
+	local curY = frame.Position.Y.Offset
+	frame.Position = UDim2.new(0, math.clamp(curX, minX, maxX), 0, math.clamp(curY, minY, maxY))
+end
+
+local function centerFrameInSafeViewport(frame, bodyFrame, collapsed)
+	local _, _, _, _, vp, topInset = getSafeBounds(324, 46)
+	local totalH = collapsed and 46 or (46 + 6 + bodyFrame.Size.Y.Offset)
+	local minX, minY, maxX, maxY = getSafeBounds(324, totalH)
+	local targetX = math.clamp(math.floor((vp.X - 324) * 0.5), minX, maxX)
+	local targetY = math.clamp(math.floor(topInset.Y + math.max(12, (vp.Y - topInset.Y - totalH) * 0.25)), minY, maxY)
+	frame.Position = UDim2.new(0, targetX, 0, targetY)
+end
+
+-- Build Mobile-First Dark-Glass UI
+local function buildGui()
+	local old = PlayerGui:FindFirstChild("FPSBoosterV23Gui")
+	if old then old:Destroy() end
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "FPSBoosterV23Gui"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = false -- Respect Roblox Topbar inset!
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+	local C_BG = Color3.fromRGB(14, 18, 27)
+	local C_CARD = Color3.fromRGB(22, 29, 42)
+	local C_ROW = Color3.fromRGB(30, 39, 55)
+	local C_GREEN = Color3.fromRGB(16, 122, 74)
+	local C_AMBER = Color3.fromRGB(168, 76, 16)
+	local C_BLUE = Color3.fromRGB(56, 189, 248)
+	local C_TEXT = Color3.fromRGB(241, 245, 249)
+	local C_MUTED = Color3.fromRGB(148, 163, 184)
+	local C_STROKE = Color3.fromRGB(58, 72, 96)
+
+	local _, _, _, _, vp, topInset = getSafeBounds(324, 46)
+	local safeBodyHeight = math.clamp(math.floor(vp.Y - topInset.Y - 84), 210, 345)
+
+	local topBar = Instance.new("Frame")
+	topBar.Name = "TopBar"
+	topBar.Size = UDim2.new(0, 324, 0, 46)
+	topBar.Position = UDim2.new(0, 14, 0, math.max(12, topInset.Y + 10))
+	topBar.BackgroundColor3 = C_BG
+	topBar.BorderSizePixel = 0
+	topBar.Parent = gui
+	Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 12)
+	local barStroke = Instance.new("UIStroke", topBar)
+	barStroke.Color = C_STROKE
+	barStroke.Thickness = 1.2
+
+	-- Draggable Title Zone + Quick Master Toggle
+	local titleDragZone = Instance.new("TextButton")
+	titleDragZone.Size = UDim2.new(1, -180, 1, 0)
+	titleDragZone.BackgroundTransparency = 1
+	titleDragZone.Text = ""
+	titleDragZone.Parent = topBar
+
+	local dot = Instance.new("Frame")
+	dot.Size = UDim2.new(0, 9, 0, 9)
+	dot.Position = UDim2.new(0, 10, 0.5, -4.5)
+	dot.BackgroundColor3 = Color3.fromRGB(74, 222, 128)
+	dot.BorderSizePixel = 0
+	dot.Parent = titleDragZone
+	Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
+
+	local titleLbl = Instance.new("TextLabel")
+	titleLbl.Size = UDim2.new(1, -24, 1, 0)
+	titleLbl.Position = UDim2.new(0, 23, 0, 0)
+	titleLbl.BackgroundTransparency = 1
+	titleLbl.Font = Enum.Font.GothamBold
+	titleLbl.TextSize = 11.5
+	titleLbl.TextColor3 = C_TEXT
+	titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+	titleLbl.Text = "FPS v2.3 · 8/13"
+	titleLbl.Parent = titleDragZone
+
+	local function createHeaderBtn(txt, xOffset, size)
+		local b = Instance.new("TextButton")
+		b.Size = UDim2.new(0, 36, 1, 0)
+		b.Position = UDim2.new(1, xOffset, 0, 0)
+		b.BackgroundTransparency = 1
+		b.Font = Enum.Font.GothamBold
+		b.TextSize = size or 15
+		b.TextColor3 = C_MUTED
+		b.Text = txt
+		b.Parent = topBar
+		return b
+	end
+
+	local btnToggles = createHeaderBtn("⚙", -180, 15)
+	local btnProtect = createHeaderBtn("🛡", -144, 14)
+	local btnScanner = createHeaderBtn("ℹ", -108, 15)
+	local btnCenter = createHeaderBtn("⌖", -72, 16)
+	local btnCollapse = createHeaderBtn("–", -36, 18)
+
+	-- Main Panel Body (Automatically clamped to mobile screen height)
+	local bodyPanel = Instance.new("Frame")
+	bodyPanel.Name = "BodyPanel"
+	bodyPanel.Size = UDim2.new(0, 324, 0, safeBodyHeight)
+	bodyPanel.Position = UDim2.new(0, 0, 1, 6)
+	bodyPanel.BackgroundColor3 = C_BG
+	bodyPanel.BorderSizePixel = 0
+	bodyPanel.Visible = true
+	bodyPanel.Parent = topBar
+	Instance.new("UICorner", bodyPanel).CornerRadius = UDim.new(0, 12)
+	local bodyStroke = Instance.new("UIStroke", bodyPanel)
+	bodyStroke.Color = C_STROKE
+	bodyStroke.Thickness = 1.2
+
+	-- Page 1: Optimization Toggles (Scrollable AutomaticCanvasSize)
+	local pageToggles = Instance.new("Frame")
+	pageToggles.Size = UDim2.new(1, 0, 1, 0)
+	pageToggles.BackgroundTransparency = 1
+	pageToggles.Parent = bodyPanel
+
+	local tHeader = Instance.new("TextLabel")
+	tHeader.Size = UDim2.new(1, -20, 0, 22)
+	tHeader.Position = UDim2.new(0, 12, 0, 7)
+	tHeader.BackgroundTransparency = 1
+	tHeader.Font = Enum.Font.GothamBold
+	tHeader.TextSize = 11
+	tHeader.TextColor3 = C_BLUE
+	tHeader.TextXAlignment = Enum.TextXAlignment.Left
+	tHeader.Text = "TÙY CHỌN GIẢM LAG & XI MĂNG (v2.3)"
+	tHeader.Parent = pageToggles
+
+	local tScroll = Instance.new("ScrollingFrame")
+	tScroll.Size = UDim2.new(1, -18, 1, -74)
+	tScroll.Position = UDim2.new(0, 9, 0, 31)
+	tScroll.BackgroundTransparency = 1
+	tScroll.BorderSizePixel = 0
+	tScroll.ScrollBarThickness = 3
+	tScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+	tScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	tScroll.Parent = pageToggles
+	local tList = Instance.new("UIListLayout", tScroll)
+	tList.Padding = UDim.new(0, 5)
+
+	local optRows = {}
+	for _, item in ipairs(OPTIMIZATION_ITEMS) do
+		local r = Instance.new("TextButton")
+		r.Size = UDim2.new(1, -4, 0, 31)
+		r.BackgroundColor3 = (item.key == "UltraConcrete") and Color3.fromRGB(48, 34, 22) or C_ROW
+		r.Text = ""
+		r.Parent = tScroll
+		Instance.new("UICorner", r).CornerRadius = UDim.new(0, 8)
+
+		local l = Instance.new("TextLabel")
+		l.Size = UDim2.new(1, -56, 1, 0)
+		l.Position = UDim2.new(0, 10, 0, 0)
+		l.BackgroundTransparency = 1
+		l.Font = (item.key == "UltraConcrete") and Enum.Font.GothamBold or Enum.Font.GothamMedium
+		l.TextSize = 11
+		l.TextColor3 = (item.key == "UltraConcrete") and Color3.fromRGB(253, 224, 71) or C_TEXT
+		l.TextXAlignment = Enum.TextXAlignment.Left
+		l.Text = item.label
+		l.Parent = r
+
+		local b = Instance.new("TextLabel")
+		b.Size = UDim2.new(0, 42, 0, 20)
+		b.Position = UDim2.new(1, -48, 0.5, -10)
+		b.BackgroundColor3 = C_CARD
+		b.Font = Enum.Font.GothamBold
+		b.TextSize = 10
+		b.TextColor3 = C_MUTED
+		b.Text = "OFF"
+		b.Parent = r
+		Instance.new("UICorner", b).CornerRadius = UDim.new(1, 0)
+
+		optRows[item.key] = { row = r, badge = b }
+	end
+
+	local btnAllOn = Instance.new("TextButton")
+	btnAllOn.Size = UDim2.new(0.48, -8, 0, 30)
+	btnAllOn.Position = UDim2.new(0, 10, 1, -37)
+	btnAllOn.BackgroundColor3 = C_GREEN
+	btnAllOn.Font = Enum.Font.GothamBold
+	btnAllOn.TextSize = 11
+	btnAllOn.TextColor3 = C_TEXT
+	btnAllOn.Text = "Bật tất cả"
+	btnAllOn.Parent = pageToggles
+	Instance.new("UICorner", btnAllOn).CornerRadius = UDim.new(0, 8)
+
+	local btnRestoreAll = Instance.new("TextButton")
+	btnRestoreAll.Size = UDim2.new(0.48, -8, 0, 30)
+	btnRestoreAll.Position = UDim2.new(0.52, -2, 1, -37)
+	btnRestoreAll.BackgroundColor3 = C_ROW
+	btnRestoreAll.Font = Enum.Font.GothamBold
+	btnRestoreAll.TextSize = 11
+	btnRestoreAll.TextColor3 = C_TEXT
+	btnRestoreAll.Text = "Hoàn tác tất cả"
+	btnRestoreAll.Parent = pageToggles
+	Instance.new("UICorner", btnRestoreAll).CornerRadius = UDim.new(0, 8)
+
+	-- Page 2: Selective Protection / Whitelist
+	local pageProtect = Instance.new("Frame")
+	pageProtect.Size = UDim2.new(1, 0, 1, 0)
+	pageProtect.BackgroundTransparency = 1
+	pageProtect.Visible = false
+	pageProtect.Parent = bodyPanel
+
+	local pHeader = Instance.new("TextLabel")
+	pHeader.Size = UDim2.new(1, -20, 0, 22)
+	pHeader.Position = UDim2.new(0, 12, 0, 7)
+	pHeader.BackgroundTransparency = 1
+	pHeader.Font = Enum.Font.GothamBold
+	pHeader.TextSize = 11
+	pHeader.TextColor3 = Color3.fromRGB(251, 191, 36)
+	pHeader.TextXAlignment = Enum.TextXAlignment.Left
+	pHeader.Text = "🛡 GIỮ LẠI (ƯU TIÊN CẢ KHI FIX CỰC MẠNH)"
+	pHeader.Parent = pageProtect
+
+	local pScroll = Instance.new("ScrollingFrame")
+	pScroll.Size = UDim2.new(1, -18, 1, -74)
+	pScroll.Position = UDim2.new(0, 9, 0, 31)
+	pScroll.BackgroundTransparency = 1
+	pScroll.BorderSizePixel = 0
+	pScroll.ScrollBarThickness = 3
+	pScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+	pScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	pScroll.Parent = pageProtect
+	local pList = Instance.new("UIListLayout", pScroll)
+	pList.Padding = UDim.new(0, 5)
+
+	local keepRows = {}
+	for _, item in ipairs(PROTECT_ITEMS) do
+		local r = Instance.new("TextButton")
+		r.Size = UDim2.new(1, -4, 0, 31)
+		r.BackgroundColor3 = C_ROW
+		r.Text = ""
+		r.Parent = pScroll
+		Instance.new("UICorner", r).CornerRadius = UDim.new(0, 8)
+
+		local l = Instance.new("TextLabel")
+		l.Size = UDim2.new(1, -56, 1, 0)
+		l.Position = UDim2.new(0, 10, 0, 0)
+		l.BackgroundTransparency = 1
+		l.Font = Enum.Font.GothamMedium
+		l.TextSize = 11
+		l.TextColor3 = C_TEXT
+		l.TextXAlignment = Enum.TextXAlignment.Left
+		l.Text = item.label
+		l.Parent = r
+
+		local b = Instance.new("TextLabel")
+		b.Size = UDim2.new(0, 44, 0, 20)
+		b.Position = UDim2.new(1, -50, 0.5, -10)
+		b.BackgroundColor3 = C_CARD
+		b.Font = Enum.Font.GothamBold
+		b.TextSize = 10
+		b.TextColor3 = C_MUTED
+		b.Text = "TẮT"
+		b.Parent = r
+		Instance.new("UICorner", b).CornerRadius = UDim.new(1, 0)
+
+		keepRows[item.key] = { row = r, badge = b }
+	end
+
+	local btnUndoKept = Instance.new("TextButton")
+	btnUndoKept.Size = UDim2.new(1, -20, 0, 30)
+	btnUndoKept.Position = UDim2.new(0, 10, 1, -37)
+	btnUndoKept.BackgroundColor3 = C_AMBER
+	btnUndoKept.Font = Enum.Font.GothamBold
+	btnUndoKept.TextSize = 11
+	btnUndoKept.TextColor3 = C_TEXT
+	btnUndoKept.Text = "Hoàn tác ngay các mục đang giữ"
+	btnUndoKept.Parent = pageProtect
+	Instance.new("UICorner", btnUndoKept).CornerRadius = UDim.new(0, 8)
+
+	-- Page 3: Deep Map Scanner & Genre Recognition
+	local pageScanner = Instance.new("Frame")
+	pageScanner.Size = UDim2.new(1, 0, 1, 0)
+	pageScanner.BackgroundTransparency = 1
+	pageScanner.Visible = false
+	pageScanner.Parent = bodyPanel
+
+	local sHeader = Instance.new("TextLabel")
+	sHeader.Size = UDim2.new(1, -20, 0, 20)
+	sHeader.Position = UDim2.new(0, 12, 0, 7)
+	sHeader.BackgroundTransparency = 1
+	sHeader.Font = Enum.Font.GothamBold
+	sHeader.TextSize = 11
+	sHeader.TextColor3 = C_BLUE
+	sHeader.TextXAlignment = Enum.TextXAlignment.Left
+	sHeader.Text = "NHẬN DIỆN 10+ THỂ LOẠI & QUÉT SÂU MAP"
+	sHeader.Parent = pageScanner
+
+	local btnSens = Instance.new("TextButton")
+	btnSens.Size = UDim2.new(0.47, -8, 0, 26)
+	btnSens.Position = UDim2.new(0, 10, 0, 30)
+	btnSens.BackgroundColor3 = C_ROW
+	btnSens.Font = Enum.Font.GothamBold
+	btnSens.TextSize = 10
+	btnSens.TextColor3 = C_BLUE
+	btnSens.Text = "Nhạy: Tự động cân bằng"
+	btnSens.Parent = pageScanner
+	Instance.new("UICorner", btnSens).CornerRadius = UDim.new(0, 7)
+
+	local btnGenrePick = Instance.new("TextButton")
+	btnGenrePick.Size = UDim2.new(0.53, -14, 0, 26)
+	btnGenrePick.Position = UDim2.new(0.47, 4, 0, 30)
+	btnGenrePick.BackgroundColor3 = C_ROW
+	btnGenrePick.Font = Enum.Font.GothamBold
+	btnGenrePick.TextSize = 10
+	btnGenrePick.TextColor3 = Color3.fromRGB(251, 191, 36)
+	btnGenrePick.Text = "Loại: Standard"
+	btnGenrePick.Parent = pageScanner
+	Instance.new("UICorner", btnGenrePick).CornerRadius = UDim.new(0, 7)
+
+	local reportBox = Instance.new("ScrollingFrame")
+	reportBox.Size = UDim2.new(1, -20, 1, -132)
+	reportBox.Position = UDim2.new(0, 10, 0, 60)
+	reportBox.BackgroundColor3 = C_CARD
+	reportBox.BorderSizePixel = 0
+	reportBox.ScrollBarThickness = 3
+	reportBox.CanvasSize = UDim2.new(0, 0, 0, 0)
+	reportBox.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	reportBox.Parent = pageScanner
+	Instance.new("UICorner", reportBox).CornerRadius = UDim.new(0, 8)
+
+	local reportText = Instance.new("TextLabel")
+	reportText.Size = UDim2.new(1, -16, 0, 0)
+	reportText.AutomaticSize = Enum.AutomaticSize.Y
+	reportText.Position = UDim2.new(0, 8, 0, 6)
+	reportText.BackgroundTransparency = 1
+	reportText.Font = Enum.Font.Code
+	reportText.TextSize = 10.5
+	reportText.TextColor3 = C_TEXT
+	reportText.TextXAlignment = Enum.TextXAlignment.Left
+	reportText.TextYAlignment = Enum.TextYAlignment.Top
+	reportText.TextWrapped = true
+	reportText.Text = "Đang quét map..."
+	reportText.Parent = reportBox
+
+	local btnApplyGenre = Instance.new("TextButton")
+	btnApplyGenre.Size = UDim2.new(1, -20, 0, 28)
+	btnApplyGenre.Position = UDim2.new(0, 10, 1, -67)
+	btnApplyGenre.BackgroundColor3 = C_GREEN
+	btnApplyGenre.Font = Enum.Font.GothamBold
+	btnApplyGenre.TextSize = 11
+	btnApplyGenre.TextColor3 = C_TEXT
+	btnApplyGenre.Text = "Áp dụng cấu hình đề xuất theo thể loại"
+	btnApplyGenre.Parent = pageScanner
+	Instance.new("UICorner", btnApplyGenre).CornerRadius = UDim.new(0, 8)
+
+	local btnRescan = Instance.new("TextButton")
+	btnRescan.Size = UDim2.new(1, -20, 0, 28)
+	btnRescan.Position = UDim2.new(0, 10, 1, -35)
+	btnRescan.BackgroundColor3 = Color3.fromRGB(37, 99, 235)
+	btnRescan.Font = Enum.Font.GothamBold
+	btnRescan.TextSize = 11
+	btnRescan.TextColor3 = C_TEXT
+	btnRescan.Text = "Quét lại Map & Hiệu ứng"
+	btnRescan.Parent = pageScanner
+	Instance.new("UICorner", btnRescan).CornerRadius = UDim.new(0, 8)
+
+	gui.Parent = PlayerGui
+	centerFrameInSafeViewport(topBar, bodyPanel, false)
+
+	return {
+		topBar = topBar,
+		bodyPanel = bodyPanel,
+		titleDragZone = titleDragZone,
+		dot = dot,
+		titleLbl = titleLbl,
+		btnToggles = btnToggles,
+		btnProtect = btnProtect,
+		btnScanner = btnScanner,
+		btnCenter = btnCenter,
+		btnCollapse = btnCollapse,
+		pageToggles = pageToggles,
+		pageProtect = pageProtect,
+		pageScanner = pageScanner,
+		optRows = optRows,
+		keepRows = keepRows,
+		btnAllOn = btnAllOn,
+		btnRestoreAll = btnRestoreAll,
+		btnUndoKept = btnUndoKept,
+		btnSens = btnSens,
+		btnGenrePick = btnGenrePick,
+		reportText = reportText,
+		btnApplyGenre = btnApplyGenre,
+		btnRescan = btnRescan
+	}
+end
+
+local ui = buildGui()
+
+local function updateUI()
+	local activeCount = 0
+	for _, item in ipairs(OPTIMIZATION_ITEMS) do
+		if optState[item.key] then activeCount += 1 end
+	end
+
+	ui.titleLbl.Text = string.format("FPS v2.3 · %d/%d%s", activeCount, #OPTIMIZATION_ITEMS, optState.UltraConcrete and " ⚡" or "")
+	ui.dot.BackgroundColor3 = optState.UltraConcrete and Color3.fromRGB(250, 204, 21) or (activeCount > 0 and Color3.fromRGB(74, 222, 128) or Color3.fromRGB(248, 113, 113))
+	ui.topBar.BackgroundColor3 = optState.UltraConcrete and Color3.fromRGB(58, 40, 16) or (activeCount > 0 and Color3.fromRGB(16, 56, 40) or Color3.fromRGB(14, 18, 27))
+
+	ui.btnToggles.TextColor3 = (currentTab == "toggles") and Color3.fromRGB(56, 189, 248) or Color3.fromRGB(148, 163, 184)
+	ui.btnProtect.TextColor3 = (currentTab == "protect") and Color3.fromRGB(251, 191, 36) or Color3.fromRGB(148, 163, 184)
+	ui.btnScanner.TextColor3 = (currentTab == "scanner") and Color3.fromRGB(56, 189, 248) or Color3.fromRGB(148, 163, 184)
+	ui.btnCollapse.Text = isCollapsed and "+" or "–"
+
+	for key, r in pairs(ui.optRows) do
+		local on = optState[key]
+		r.badge.Text = on and "ON" or "OFF"
+		r.badge.BackgroundColor3 = on and (key == "UltraConcrete" and Color3.fromRGB(180, 83, 9) or Color3.fromRGB(16, 122, 74)) or Color3.fromRGB(22, 29, 42)
+		r.badge.TextColor3 = on and Color3.fromRGB(241, 245, 249) or Color3.fromRGB(148, 163, 184)
+	end
+
+	for key, r in pairs(ui.keepRows) do
+		local kept = protectState[key]
+		r.badge.Text = kept and "GIỮ" or "TẮT"
+		r.badge.BackgroundColor3 = kept and Color3.fromRGB(168, 76, 16) or Color3.fromRGB(22, 29, 42)
+		r.badge.TextColor3 = kept and Color3.fromRGB(241, 245, 249) or Color3.fromRGB(148, 163, 184)
+	end
+end
+
+local function updateScannerReport()
+	local preset = GENRE_PRESETS[detectedGenre] or GENRE_PRESETS["Standard (Tổng hợp)"]
+	ui.btnSens.Text = "Nhạy: " .. (SENSITIVITY_MODES[sensitivityIdx] or "Tự động cân bằng")
+	ui.btnGenrePick.Text = "Loại: " .. (GENRES[selectedGenreIdx] or "Standard")
+
+	ui.reportText.Text = string.format(
+		"Game : %s\nLoại : %s (%d%%)\n%s\nChi tiết: %s\n-----------------------------\n• Parts / MeshParts   : %d / %d\n• Unanchored (Vật lý) : %d\n• Cây / Cỏ / Tán lá   : %d (Cỏ 3D: %s)\n• SurfaceApp / MatVar : %d / %d\n• Decals / Textures   : %d\n• Particles / Lights  : %d / %d\n• PostFX / Sounds     : %d / %d\n• Tools / Xe / NPC    : %d / %d / %d",
+		placeTitle,
+		detectedGenre,
+		detectedConfidence,
+		stats.RecommendText,
+		preset.note,
+		stats.Parts,
+		stats.MeshParts,
+		stats.UnanchoredParts,
+		stats.Foliage,
+		stats.TerrainDecor and "Có" or "Không",
+		stats.SurfaceApps,
+		stats.MaterialVariants,
+		stats.DecalsTextures,
+		stats.Particles,
+		stats.Lights,
+		stats.PostFX,
+		stats.Sounds,
+		stats.Tools,
+		stats.Vehicles,
+		stats.NPCs
+	)
+end
+
+local function applyGenrePreset(genreName)
+	local preset = GENRE_PRESETS[genreName] or GENRE_PRESETS["Standard (Tổng hợp)"]
+	for _, item in ipairs(OPTIMIZATION_ITEMS) do
+		optState[item.key] = preset.opt[item.key] == true
+	end
+	for _, item in ipairs(PROTECT_ITEMS) do
+		if preset.keep[item.key] ~= nil then
+			protectState[item.key] = preset.keep[item.key] == true
+		end
+	end
+	updateUI()
+	task.spawn(function()
+		runFullSync()
+		updateScannerReport()
+	end)
+end
+
+-- Clamped Safe Dragging for Touch & Mouse (Prevents getting stuck under Roblox Topbar)
+local function enableSafeDrag(handles, onTap)
+	local dragging = false
+	local moved = false
+	local startPos, startInput, activeHandle
+
+	for _, h in ipairs(handles) do
+		h.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				dragging = true
+				moved = false
+				activeHandle = h
+				startInput = input.Position
+				startPos = Vector2.new(ui.topBar.Position.X.Offset, ui.topBar.Position.Y.Offset)
+				input.Changed:Connect(function()
+					if input.UserInputState == Enum.UserInputState.End and dragging then
+						dragging = false
+						if not moved and onTap then
+							onTap(activeHandle)
+						end
+					end
+				end)
+			end
+		end)
+	end
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local delta = input.Position - startInput
+			if delta.Magnitude > 6 then
+				moved = true
+			end
+			if moved then
+				local totalHeight = isCollapsed and 46 or (46 + 6 + ui.bodyPanel.Size.Y.Offset)
+				local minX, minY, maxX, maxY = getSafeBounds(324, totalHeight)
+				local nx = math.clamp(startPos.X + delta.X, minX, maxX)
+				local ny = math.clamp(startPos.Y + delta.Y, minY, maxY)
+				ui.topBar.Position = UDim2.new(0, nx, 0, ny)
+			end
+		end
+	end)
+end
+
+local function syncPages()
+	ui.pageToggles.Visible = (currentTab == "toggles")
+	ui.pageProtect.Visible = (currentTab == "protect")
+	ui.pageScanner.Visible = (currentTab == "scanner")
+end
+
+enableSafeDrag({ ui.titleDragZone, ui.btnToggles, ui.btnProtect, ui.btnScanner, ui.btnCenter, ui.btnCollapse }, function(btn)
+	if btn == ui.titleDragZone then
+		local anyOn = false
+		for _, item in ipairs(OPTIMIZATION_ITEMS) do
+			if optState[item.key] then anyOn = true break end
+		end
+		if anyOn then
+			for _, item in ipairs(OPTIMIZATION_ITEMS) do optState[item.key] = false end
+			updateUI()
+			task.spawn(runFullSync)
+		else
+			applyGenrePreset(detectedGenre)
+		end
+	elseif btn == ui.btnToggles then
+		isCollapsed = false
+		ui.bodyPanel.Visible = true
+		currentTab = "toggles"
+		syncPages()
+		updateUI()
+		clampFrameToSafeBounds(ui.topBar)
+	elseif btn == ui.btnProtect then
+		isCollapsed = false
+		ui.bodyPanel.Visible = true
+		currentTab = "protect"
+		syncPages()
+		updateUI()
+		clampFrameToSafeBounds(ui.topBar)
+	elseif btn == ui.btnScanner then
+		isCollapsed = false
+		ui.bodyPanel.Visible = true
+		currentTab = "scanner"
+		syncPages()
+		updateUI()
+		clampFrameToSafeBounds(ui.topBar)
+		task.spawn(function()
+			scanMapResources()
+			updateScannerReport()
+		end)
+	elseif btn == ui.btnCenter then
+		centerFrameInSafeViewport(ui.topBar, ui.bodyPanel, isCollapsed)
+	elseif btn == ui.btnCollapse then
+		isCollapsed = not isCollapsed
+		ui.bodyPanel.Visible = not isCollapsed
+		updateUI()
+		clampFrameToSafeBounds(ui.topBar)
+	end
+end)
+
+for _, item in ipairs(OPTIMIZATION_ITEMS) do
+	ui.optRows[item.key].row.MouseButton1Click:Connect(function()
+		optState[item.key] = not optState[item.key]
+		updateUI()
+		task.spawn(runFullSync)
+	end)
+end
+
+for _, item in ipairs(PROTECT_ITEMS) do
+	ui.keepRows[item.key].row.MouseButton1Click:Connect(function()
+		protectState[item.key] = not protectState[item.key]
+		updateUI()
+		task.spawn(runFullSync)
+	end)
+end
+
+ui.btnAllOn.MouseButton1Click:Connect(function()
+	for _, item in ipairs(OPTIMIZATION_ITEMS) do
+		if item.key ~= "UltraConcrete" then
+			optState[item.key] = true
+		end
+	end
+	updateUI()
+	task.spawn(runFullSync)
+end)
+
+ui.btnRestoreAll.MouseButton1Click:Connect(function()
+	for _, item in ipairs(OPTIMIZATION_ITEMS) do
+		optState[item.key] = false
+	end
+	updateUI()
+	task.spawn(runFullSync)
+end)
+
+ui.btnUndoKept.MouseButton1Click:Connect(function()
+	ui.btnUndoKept.Text = "Đang hoàn tác mục giữ..."
+	task.spawn(function()
+		for _, key in ipairs(OBJECT_BUCKETS) do
+			restoreProtectedInBucket(key)
+		end
+		applyTerrainConcreteAndWater()
+		task.wait(0.2)
+		ui.btnUndoKept.Text = "Hoàn tác ngay các mục đang giữ"
+	end)
+end)
+
+ui.btnSens.MouseButton1Click:Connect(function()
+	sensitivityIdx = (sensitivityIdx % #SENSITIVITY_MODES) + 1
+	detectMapGenre()
+	updateScannerReport()
+end)
+
+ui.btnGenrePick.MouseButton1Click:Connect(function()
+	selectedGenreIdx = (selectedGenreIdx % #GENRES) + 1
+	sensitivityIdx = 4 -- Khóa thủ công
+	detectedGenre = GENRES[selectedGenreIdx]
+	detectedConfidence = 100
+	updateScannerReport()
+end)
+
+ui.btnApplyGenre.MouseButton1Click:Connect(function()
+	ui.btnApplyGenre.Text = "Đang áp dụng..."
+	applyGenrePreset(detectedGenre)
+	task.wait(0.25)
+	ui.btnApplyGenre.Text = "Áp dụng cấu hình đề xuất theo thể loại"
+end)
+
+ui.btnRescan.MouseButton1Click:Connect(function()
+	ui.btnRescan.Text = "Đang quét sâu map..."
+	task.spawn(function()
+		scanMapResources()
+		updateScannerReport()
+		ui.btnRescan.Text = "Quét lại Map & Hiệu ứng"
+	end)
+end)
+
+if Workspace.CurrentCamera then
+	Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+		local _, _, _, _, vp, topInset = getSafeBounds(324, 46)
+		local newH = math.clamp(math.floor(vp.Y - topInset.Y - 84), 210, 345)
+		ui.bodyPanel.Size = UDim2.new(0, 324, 0, newH)
+		clampFrameToSafeBounds(ui.topBar)
+	end)
+end
+
+syncPages()
+updateUI()
+task.defer(function()
+	task.wait(0.6)
+	scanMapResources()
+	applyGenrePreset(detectedGenre)
+	updateScannerReport()
+end)
